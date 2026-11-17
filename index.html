@@ -1378,6 +1378,8 @@ let wbChartInst    = null;
 let tempRHChartInst= null;
 let wbChartHours   = 7;
 let taData         = null;
+let weatherHistoryCache = { data: null, ts: 0 };
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 // ── INIT ──────────────────────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', async () => {
@@ -1387,6 +1389,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   await loadForecast();
   renderTAGuide();
   loadMaintenanceSummaryDash();
+  // Pre-fetch weather history in background so Weather tab loads instantly
+  prefetchWeatherHistory();
   setInterval(refreshDashboard, REFRESH_MS);
 });
 
@@ -1571,17 +1575,111 @@ function updateSeasonTotals(s) {
   });
 
   document.getElementById('dash-season-note').textContent = s.seasonDays + ' days logged';
+
+  // Render monthly gun-hours bars
+  renderMonthlyBars(s.gunHoursByMonth);
+}
+
+function renderMonthlyBars(byMonth) {
+  const wrap = document.getElementById('monthly-bars');
+  if (!wrap) return;
+
+  if (!byMonth || Object.keys(byMonth).length === 0) {
+    wrap.innerHTML = '<div class="text-dim" style="align-self:center">No monthly data yet</div>';
+    return;
+  }
+
+  const months = Object.keys(byMonth).sort();
+  const values = months.map(m => byMonth[m] || 0);
+  const maxVal = Math.max(...values, 1);
+
+  wrap.innerHTML = months.map((m, i) => {
+    const hrs = values[i];
+    const pct = Math.round((hrs / maxVal) * 100);
+    // Format month label: "YYYY-MM" -> "Nov" or just "MM" -> short month name
+    let label = m;
+    try {
+      const parts = m.split('-');
+      if (parts.length === 2) {
+        const d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, 1);
+        label = d.toLocaleDateString('en-GB', { month: 'short' });
+      }
+    } catch(e) {}
+
+    return `<div class="m-bar-wrap">
+      <div class="m-bar-val">${hrs > 0 ? hrs.toFixed(0) : ''}</div>
+      <div class="m-bar" style="height:${Math.max(pct, hrs > 0 ? 4 : 1)}px"></div>
+      <div class="m-bar-label">${label}</div>
+    </div>`;
+  }).join('');
 }
 
 // ── FORECAST ──────────────────────────────────────────────────────────────────
+// Stull (1983) wet-bulb approximation
+function stullWB(T, RH) {
+  return T * Math.atan(0.151977 * Math.pow(RH + 8.313659, 0.5))
+    + Math.atan(T + RH)
+    - Math.atan(RH - 1.676331)
+    + 0.00391838 * Math.pow(RH, 1.5) * Math.atan(0.023101 * RH)
+    - 4.686035;
+}
+
 async function loadForecast() {
-  // Forecasts come from dashboard call already; rendered from liveWeather context
-  // Build static strip from known data or just show placeholder
+  try {
+    const url = 'https://api.open-meteo.com/v1/forecast'
+      + '?latitude=35.0558&longitude=72.5581'
+      + '&hourly=temperature_2m,relativehumidity_2m'
+      + '&forecast_days=7&timezone=Asia%2FKarachi';
+
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error('Open-Meteo HTTP ' + resp.status);
+    const json = await resp.json();
+
+    const times = json.hourly.time || [];
+    const temps = json.hourly.temperature_2m || [];
+    const rhs   = json.hourly.relativehumidity_2m || [];
+
+    // Aggregate hourly data into daily min/max WB and temp
+    const byDay = {};
+    for (let i = 0; i < times.length; i++) {
+      const dateStr = times[i].slice(0, 10); // YYYY-MM-DD
+      const T  = temps[i];
+      const RH = rhs[i];
+      if (T == null || RH == null) continue;
+      const wb = parseFloat(stullWB(T, RH).toFixed(1));
+      if (!byDay[dateStr]) byDay[dateStr] = { wbs:[], temps:[] };
+      byDay[dateStr].wbs.push(wb);
+      byDay[dateStr].temps.push(T);
+    }
+
+    const days = Object.keys(byDay).sort().slice(0, 7).map(date => {
+      const wbs   = byDay[date].wbs;
+      const tvals = byDay[date].temps;
+      return {
+        date,
+        minWB  : parseFloat(Math.min(...wbs).toFixed(1)),
+        maxWB  : parseFloat(Math.max(...wbs).toFixed(1)),
+        minTemp: parseFloat(Math.min(...tvals).toFixed(1)),
+        maxTemp: parseFloat(Math.max(...tvals).toFixed(1)),
+      };
+    });
+
+    renderForecastStrip(days, 'forecast-strip');
+    renderForecastStrip(days, 'wx-forecast-strip');
+
+  } catch(e) {
+    console.warn('Forecast load failed:', e);
+    const msg = '<div class="text-dim">Forecast unavailable</div>';
+    const a = document.getElementById('forecast-strip');
+    const b = document.getElementById('wx-forecast-strip');
+    if (a) a.innerHTML = msg;
+    if (b) b.innerHTML = msg;
+  }
 }
 
 function updateForecast(wx) {
-  // Monthly bars - from session data if available
-  // (placeholder until getDashboard returns monthly breakdown)
+  // Monthly gun hours bars are rendered from season data via updateSeasonTotals
+  // This function intentionally left empty; rendering is done there
 }
 
 function renderForecastStrip(days, containerId) {
@@ -1601,6 +1699,16 @@ function renderForecastStrip(days, containerId) {
   }).join('');
 }
 
+// ── WEATHER HISTORY PRE-FETCH ─────────────────────────────────────────────────
+async function prefetchWeatherHistory() {
+  try {
+    const data = await api({ action:'getWeatherHistory', hours: 24 });
+    if (data && data.rows) {
+      weatherHistoryCache = { data, ts: Date.now() };
+    }
+  } catch(e) { console.warn('Weather history prefetch failed', e); }
+}
+
 // ── WB CHART ──────────────────────────────────────────────────────────────────
 async function loadWBChart(hours) {
   wbChartHours = hours;
@@ -1608,10 +1716,20 @@ async function loadWBChart(hours) {
   event && event.target && event.target.classList.add('active');
 
   try {
-    const data = await api({ action:'getWeatherHistory', hours });
+    let data;
+    // Use cache only when requesting the same hours as cached and cache is fresh
+    const cacheAge = Date.now() - weatherHistoryCache.ts;
+    if (weatherHistoryCache.data && cacheAge < CACHE_TTL_MS && hours <= 24 && weatherHistoryCache.data.rows) {
+      data = weatherHistoryCache.data;
+    } else {
+      data = await api({ action:'getWeatherHistory', hours });
+      if (hours <= 24) {
+        weatherHistoryCache = { data, ts: Date.now() };
+      }
+    }
     const rows = data.rows || [];
     const labels = rows.map(r => fmtTime(new Date(r['Timestamp'])));
-    const wbVals = rows.map(r => parseFloat(r['Wet Bulb (°C)']) || null);
+    const wbVals = rows.map(r => { const v = parseFloat(r['Wet Bulb (°C)']); return isNaN(v) ? null : v; });
 
     const ctx = document.getElementById('wb-chart').getContext('2d');
     if (wbChartInst) wbChartInst.destroy();
@@ -1649,11 +1767,18 @@ async function loadWBChart(hours) {
 
 async function loadTempRHChart() {
   try {
-    const data = await api({ action:'getWeatherHistory', hours:24 });
+    let data;
+    const cacheAge = Date.now() - weatherHistoryCache.ts;
+    if (weatherHistoryCache.data && cacheAge < CACHE_TTL_MS && weatherHistoryCache.data.rows) {
+      data = weatherHistoryCache.data;
+    } else {
+      data = await api({ action:'getWeatherHistory', hours:24 });
+      weatherHistoryCache = { data, ts: Date.now() };
+    }
     const rows = data.rows || [];
     const labels = rows.map(r => fmtTime(new Date(r['Timestamp'])));
-    const temps  = rows.map(r => parseFloat(r['Temp (°C)']) || null);
-    const rhs    = rows.map(r => parseFloat(r['Humidity (%)']) || null);
+    const temps  = rows.map(r => { const v = parseFloat(r['Temp (°C)']); return isNaN(v) ? null : v; });
+    const rhs    = rows.map(r => { const v = parseFloat(r['Humidity (%)']); return isNaN(v) ? null : v; });
 
     const ctx = document.getElementById('tempRH-chart').getContext('2d');
     if (tempRHChartInst) tempRHChartInst.destroy();
