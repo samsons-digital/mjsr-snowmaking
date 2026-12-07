@@ -2012,8 +2012,8 @@ async function loadFGLog() {
         <td class="mono">${r['Time of Log']||'—'}</td>
         <td><strong>${r['Banks Open (0-12)']??'—'}</strong></td>
         <td>${r['Water Pressure (bar)']||'—'}</td>
-        <td class="mono">${r['Gun Start Time']||'—'}</td>
-        <td class="mono">${r['Gun Stop Time']||'—'}</td>
+        <td class="mono">${fmtGunTime(r['Gun Start Time'])}</td>
+        <td class="mono">${fmtGunTime(r['Gun Stop Time'])}</td>
         <td style="max-width:180px;white-space:normal;font-size:0.75rem">${r['Notes']||''}</td>
       </tr>`;
     }).join('');
@@ -2093,6 +2093,18 @@ function windDir(deg) {
 function fmtTime(d) {
   if (!d||isNaN(d)) return '—';
   return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0');
+}
+
+function fmtGunTime(val) {
+  if (!val) return '—';
+  const s = String(val);
+  // GAS serialises Sheets time-only values as 1899-12-29T... or 1899-12-30T...
+  // Extract HH:MM from the ISO string directly
+  const isoMatch = s.match(/T(\d{2}):(\d{2})/);
+  if (isoMatch) return isoMatch[1] + ':' + isoMatch[2];
+  // Already a plain time string like "22:31"
+  if (/^\d{2}:\d{2}/.test(s)) return s.slice(0,5);
+  return s;
 }
 
 function fmtDate(val) {
@@ -2588,8 +2600,8 @@ function renderNightlySummary(combined) {
           <span class="tag">${shifts}</span>
         </div>
         <div style="display:flex;gap:20px;align-items:center;flex-shrink:0">
-          ${totalWater ? `<span style="font-family:var(--font-head);font-size:0.9rem;color:var(--cyan)">${totalWater.toFixed(1)} m³ water</span>` : ''}
-          ${totalSnow  ? `<span style="font-family:var(--font-head);font-size:0.9rem;color:var(--gold)">${totalSnow.toFixed(1)} m³ snow</span>` : ''}
+          ${ph.length && totalWater > 0 ? `<span style="font-family:var(--font-head);font-size:0.9rem;color:var(--cyan)">${totalWater.toFixed(1)} m³ water</span>` : ''}
+          ${ph.length && totalSnow  > 0 ? `<span style="font-family:var(--font-head);font-size:0.9rem;color:var(--gold)">${totalSnow.toFixed(1)} m³ snow</span>` : ''}
           <span style="color:var(--ice-dim);font-size:0.9rem">▼</span>
         </div>
       </div>
@@ -2598,8 +2610,8 @@ function renderNightlySummary(combined) {
           <div class="pump-gauge"><div class="pump-gauge-label">Operators</div><div style="font-size:0.8rem;color:var(--snow);margin-top:4px">${ops}</div></div>
           <div class="pump-gauge"><div class="pump-gauge-label">Hydrants Used</div><div style="font-size:0.85rem;color:#1a3a5c;font-weight:700;margin-top:4px">${hydrants}</div></div>
           <div class="pump-gauge"><div class="pump-gauge-label">Banks Range</div><div class="pump-gauge-val">${banksStr}</div></div>
-          <div class="pump-gauge"><div class="pump-gauge-label">Water Total</div><div class="pump-gauge-val">${totalWater ? totalWater.toFixed(1) : '—'}</div><div class="pump-gauge-unit">m³</div></div>
-          <div class="pump-gauge"><div class="pump-gauge-label">Snow Total</div><div class="pump-gauge-val">${totalSnow ? totalSnow.toFixed(1) : '—'}</div><div class="pump-gauge-unit">m³</div></div>
+          <div class="pump-gauge"><div class="pump-gauge-label">Water Total</div><div class="pump-gauge-val">${ph.length ? totalWater.toFixed(1) : '—'}</div><div class="pump-gauge-unit">m³</div></div>
+          <div class="pump-gauge"><div class="pump-gauge-label">Snow Total</div><div class="pump-gauge-val">${ph.length ? totalSnow.toFixed(1) : '—'}</div><div class="pump-gauge-unit">m³</div></div>
         </div>
         ${fg.length ? `
         <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.1em;color:var(--ice-dim);margin-bottom:6px">Fan Gun Entries</div>
@@ -2618,8 +2630,8 @@ function renderNightlySummary(combined) {
                   <td>${r['Operator(s)']||'—'}</td>
                   <td><strong>${r['Banks Open (0-12)']??'—'}</strong></td>
                   <td>${r['Water Pressure (bar)']||'—'}</td>
-                  <td class="mono">${r['Gun Start Time']||'—'}</td>
-                  <td class="mono">${r['Gun Stop Time']||'—'}</td>
+                  <td class="mono">${fmtGunTime(r['Gun Start Time'])}</td>
+                  <td class="mono">${fmtGunTime(r['Gun Stop Time'])}</td>
                   <td style="font-size:0.72rem;white-space:normal;max-width:160px">${r['Notes']||''}</td>
                 </tr>`;
               }).join('')}
