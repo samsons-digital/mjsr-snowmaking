@@ -599,6 +599,22 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
     </div>
   </div>
 
+  <!-- Reservoir (v2.0) -->
+  <div class="section-title">Water Reservoir <small id="dash-res-note">Logged on pump house and no snowmaking entries</small></div>
+  <div class="grid-4 mb-16">
+    <div class="kpi-tile ice">
+      <div class="kpi-label">Latest Reservoir Level</div>
+      <div class="kpi-value big" id="dash-res-level">—<span class="kpi-unit">%</span></div>
+      <div class="kpi-sub" id="dash-res-sub">No reading logged yet</div>
+    </div>
+    <div class="card" style="grid-column:span 3;padding:10px 14px;overflow:auto;max-height:170px">
+      <table class="log-table" style="margin:0">
+        <thead><tr><th>Logged</th><th>Night of</th><th>Level</th><th>From</th></tr></thead>
+        <tbody id="dash-res-tbody"><tr class="loading-row"><td colspan="4">—</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
   <!-- Per-Gun Summary -->
   <div class="section-title">Fan Gun Status</div>
   <div class="grid-3 mb-16" id="gun-cards-wrap">
@@ -780,6 +796,7 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
   <div class="inner-tabs">
     <button class="inner-tab active" onclick="showFGInner('submit')">Submit Log</button>
     <button class="inner-tab" onclick="showFGInner('view')">View Log</button>
+    <button class="inner-tab" onclick="showFGInner('nosnow')">No Snowmaking</button>
   </div>
 
   <!-- SUBMIT FORM -->
@@ -957,6 +974,64 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
       </table>
     </div>
   </div>
+
+  <!-- NO SNOWMAKING (v2.0, 22 Dec 2026) -->
+  <div id="fg-inner-nosnow" style="display:none">
+    <div class="section-title">No Snowmaking Tonight</div>
+    <div class="card">
+      <p class="text-dim" style="margin:0 0 12px;font-size:0.8rem">Log this on any night the guns are not running. It counts as the night's snowmaking log in the Compliance Register.</p>
+      <div class="form-grid">
+        <div class="form-group">
+          <label class="form-label">Snowmaking Date (Night of)<span class="req">*</span></label>
+          <input type="date" id="ns-date" class="form-input">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Operator<span class="req">*</span></label>
+          <select id="ns-operator" class="form-select"><option value="">— Select Operator —</option></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Reason<span class="req">*</span></label>
+          <select id="ns-reason" class="form-select">
+            <option value="">— Select Reason —</option>
+            <option>Reservoir refilling</option>
+            <option>Too warm (no snowmaking window)</option>
+            <option>Breakdown or repair</option>
+            <option>Power or generator issue</option>
+            <option>Not needed (slope covered)</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Reservoir Level (%)<span class="req">*</span></label>
+          <input type="number" id="ns-reservoir" class="form-input" min="0" max="100" step="1" placeholder="%">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Expected Restart</label>
+          <input type="date" id="ns-restart" class="form-input">
+        </div>
+      </div>
+      <hr class="form-divider">
+      <div class="form-grid">
+        <div class="form-group" style="grid-column:1/-1">
+          <label class="form-label">Notes</label>
+          <textarea id="ns-notes" class="form-textarea" placeholder="For example: reservoir at 35%, refill expected by tomorrow evening"></textarea>
+        </div>
+      </div>
+      <div style="margin-top:16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <button class="btn btn-primary" id="ns-submit-btn" onclick="submitNoSnow()">Submit No Snowmaking</button>
+      </div>
+    </div>
+    <div class="section-title flex-between" style="margin-top:18px">
+      Recent No Snowmaking Nights
+      <button class="btn btn-secondary" style="font-size:0.72rem;padding:6px 14px" onclick="loadNoSnowLog()">↺ Refresh</button>
+    </div>
+    <div class="log-table-wrap">
+      <table class="log-table">
+        <thead><tr><th>Night of</th><th>Operator</th><th>Reason</th><th>Reservoir</th><th>Expected Restart</th><th>Notes</th></tr></thead>
+        <tbody id="ns-log-tbody"><tr class="loading-row"><td colspan="6">—</td></tr></tbody>
+      </table>
+    </div>
+  </div>
 </div><!-- /tab-fangun -->
 
 
@@ -1048,7 +1123,7 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
           <input type="number" id="ph-snow" class="form-input" step="0.1" placeholder="m³">
         </div>
         <div class="form-group">
-          <label class="form-label">Reservoir Level (%)</label>
+          <label class="form-label">Reservoir Level (%)<span class="req">*</span></label>
           <input type="number" id="ph-reservoir" class="form-input" min="0" max="100" step="1" placeholder="%">
         </div>
       </div>
@@ -1410,8 +1485,10 @@ function switchTab(name) {
 function showFGInner(which) {
   document.getElementById('fg-inner-submit').style.display = which==='submit'?'block':'none';
   document.getElementById('fg-inner-view').style.display   = which==='view'  ?'block':'none';
-  document.querySelectorAll('#tab-fangun .inner-tab').forEach((t,i) => t.classList.toggle('active',(i===0&&which==='submit')||(i===1&&which==='view')));
+  document.getElementById('fg-inner-nosnow').style.display = which==='nosnow'?'block':'none';
+  document.querySelectorAll('#tab-fangun .inner-tab').forEach((t,i) => t.classList.toggle('active',(i===0&&which==='submit')||(i===1&&which==='view')||(i===2&&which==='nosnow')));
   if (which==='view') loadFGLog();
+  if (which==='nosnow') loadNoSnowLog();
 }
 
 function showPHInner(which) {
@@ -1450,7 +1527,7 @@ function populateSelects() {
   guns.forEach(g => { const o=document.createElement('option'); o.value=g.id; o.textContent=g.id+' — '+g.name; fgGun.appendChild(o); });
 
   // Operator dropdowns
-  ['fg-operator','ph-operator'].forEach(id => {
+  ['fg-operator','ph-operator','ns-operator'].forEach(id => {
     const sel = document.getElementById(id);
     ops.forEach(op => { const o=document.createElement('option'); o.value=op; o.textContent=op; sel.appendChild(o); });
   });
@@ -1479,6 +1556,7 @@ async function refreshDashboard() {
     liveWeather = data.live;
     updateLiveDisplay(data.live);
     updateSeasonTotals(data.season);
+    updateReservoir(data.reservoir);
     updateForecast(data.live);
     setLiveDot('on', 'Live · ' + fmtTime(new Date()));
   } catch(e) {
@@ -1921,10 +1999,12 @@ function clearFGForm() {
 // ── PUMPHOUSE SUBMIT ──────────────────────────────────────────────────────────
 async function submitPumpHouse() {
   const btn = document.getElementById('ph-submit-btn');
-  const required = ['ph-date','ph-shift','ph-operator','ph-pi102','ph-psl101','ph-p101','ph-flow-high','ph-flow-low'];
+  const required = ['ph-date','ph-shift','ph-operator','ph-pi102','ph-psl101','ph-p101','ph-flow-high','ph-flow-low','ph-reservoir'];
   for (const id of required) {
     if (!document.getElementById(id).value) { toast('Please fill all required fields.','error'); return; }
   }
+  const resLvl = parseFloat(document.getElementById('ph-reservoir').value);
+  if (isNaN(resLvl) || resLvl < 0 || resLvl > 100) { toast('Reservoir level must be 0 to 100%.','error'); return; }
 
   btn.disabled=true; btn.innerHTML='<div class="spinner"></div> Saving…';
   try {
@@ -2009,7 +2089,7 @@ async function loadFGLog() {
         <td>${r['Operator(s)']||'—'}</td>
         <td><span class="badge ${gunCls}">${gunId||'—'}</span></td>
         <td><strong ${hydrantZone}>${hydrant}</strong></td>
-        <td class="mono">${r['Time of Log']||'—'}</td>
+        <td class="mono">${fmtGunTime(r['Time of Log'])}</td>
         <td><strong>${r['Banks Open (0-12)']??'—'}</strong></td>
         <td>${r['Water Pressure (bar)']||'—'}</td>
         <td class="mono">${fmtGunTime(r['Gun Start Time'])}</td>
@@ -2109,6 +2189,8 @@ function fmtGunTime(val) {
 
 function fmtDate(val) {
   if (!val) return '—';
+  const ymd = String(val).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymd) return new Date(+ymd[1], +ymd[2]-1, +ymd[3]).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
   const d = new Date(val);
   if (isNaN(d)) return val;
   return d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
@@ -2121,9 +2203,66 @@ function shiftShort(s) {
   return s;
 }
 
+// ── NO SNOWMAKING AND RESERVOIR (v2.0, 22 Dec 2026) ─────────────────────────
+async function submitNoSnow() {
+  const btn = document.getElementById('ns-submit-btn');
+  const v = id => document.getElementById(id).value;
+  if (!v('ns-date') || !v('ns-operator') || !v('ns-reason') || v('ns-reservoir') === '') { toast('Please fill all required fields.','error'); return; }
+  const lvl = parseFloat(v('ns-reservoir'));
+  if (isNaN(lvl) || lvl < 0 || lvl > 100) { toast('Reservoir level must be 0 to 100%.','error'); return; }
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const res = await api({ action:'submitNoSnow', snowmakingDate:v('ns-date'), operator:v('ns-operator'),
+      reason:v('ns-reason'), reservoirLevel:lvl, expectedRestart:v('ns-restart'), notes:v('ns-notes') });
+    if (res.ok) {
+      toast('No snowmaking entry saved.','success');
+      ['ns-reason','ns-reservoir','ns-restart','ns-notes'].forEach(id => { document.getElementById(id).value=''; });
+      loadNoSnowLog(); refreshDashboard();
+    } else toast('Error: '+(res.error||'Unknown'),'error');
+  } catch(e) { toast('Network error: '+e.message,'error'); }
+  finally { btn.disabled = false; btn.textContent = 'Submit No Snowmaking'; }
+}
+
+async function loadNoSnowLog() {
+  const tbody = document.getElementById('ns-log-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = '<tr class="loading-row"><td colspan="6"><div class="spinner"></div></td></tr>';
+  try {
+    const res = await api({ action:'getNoSnowLog', limit:30 });
+    const rows = res.rows || [];
+    if (!rows.length) { tbody.innerHTML = '<tr class="loading-row"><td colspan="6">No entries yet.</td></tr>'; return; }
+    tbody.innerHTML = rows.map(r => `<tr>
+      <td class="mono">${fmtDate(r['Snowmaking Date (Night of)'])}</td>
+      <td>${r['Operator']||'—'}</td>
+      <td>${r['Reason']||'—'}</td>
+      <td class="mono">${r['Reservoir Level (%)']!==''&&r['Reservoir Level (%)']!=null ? r['Reservoir Level (%)']+'%' : '—'}</td>
+      <td class="mono">${r['Expected Restart'] ? fmtDate(r['Expected Restart']) : '—'}</td>
+      <td style="max-width:220px;white-space:normal;font-size:0.75rem">${r['Notes']||''}</td>
+    </tr>`).join('');
+  } catch(e) { tbody.innerHTML = '<tr class="loading-row"><td colspan="6">Error loading entries.</td></tr>'; }
+}
+
+function updateReservoir(rv) {
+  const tbody = document.getElementById('dash-res-tbody');
+  if (!rv || !rv.latest) {
+    setText('dash-res-level','—');
+    const sub = document.getElementById('dash-res-sub'); if (sub) sub.textContent = 'No reading logged yet';
+    if (tbody) tbody.innerHTML = '<tr class="loading-row"><td colspan="4">No reservoir readings yet. Readings are now required on pump house and no snowmaking entries.</td></tr>';
+    return;
+  }
+  setText('dash-res-level', rv.latest.level);
+  const sub = document.getElementById('dash-res-sub');
+  if (sub) sub.textContent = fmtDate(rv.latest.ts) + ' ' + fmtTime(new Date(rv.latest.ts)) + ' · ' + rv.latest.source;
+  if (tbody) tbody.innerHTML = (rv.readings||[]).slice(0,10).map(p => `<tr>
+    <td class="mono">${fmtDate(p.ts)} ${fmtTime(new Date(p.ts))}</td>
+    <td class="mono">${fmtDate(p.night)}</td>
+    <td class="mono"><strong>${p.level}%</strong></td>
+    <td>${p.source}</td></tr>`).join('');
+}
+
 function setDefaultDates() {
   const today = new Date().toISOString().split('T')[0];
-  ['fg-date','ph-date','mt-date'].forEach(id => {
+  ['fg-date','ph-date','mt-date','ns-date'].forEach(id => {
     const el = document.getElementById(id);
     if (el && !el.value) el.value = today;
   });
@@ -2624,7 +2763,7 @@ function renderNightlySummary(combined) {
                 const hydCol = hyd.startsWith('B') ? '#166534' : hyd.startsWith('M') ? '#1a3a5c' : '#6b7280';
                 const hydTip = hyd.startsWith('B') ? 'Beginner Slope' : hyd.startsWith('M') ? 'Main Slope' : '';
                 return `<tr>
-                  <td class="mono">${r['Time of Log']||'—'}</td>
+                  <td class="mono">${fmtGunTime(r['Time of Log'])}</td>
                   <td><span class="badge badge-${(r['Fan Gun ID']||'').toLowerCase().replace('-','')}">${r['Fan Gun ID']||'—'}</span></td>
                   <td><strong style="color:${hydCol}" title="${hydTip}">${hyd}</strong></td>
                   <td>${r['Operator(s)']||'—'}</td>
