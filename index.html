@@ -977,13 +977,22 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
 
   <!-- NO SNOWMAKING (v2.0, 22 Dec 2026) -->
   <div id="fg-inner-nosnow" style="display:none">
-    <div class="section-title">No Snowmaking Tonight</div>
+    <div class="section-title flex-between">
+      Missing Nights
+      <button class="btn btn-secondary" style="font-size:0.72rem;padding:6px 14px" onclick="loadMissingNights()">↺ Refresh</button>
+    </div>
+    <div class="card" id="ns-missing-card">
+      <p class="text-dim" style="margin:0 0 10px;font-size:0.8rem">Nights since 14 Dec with no snowmaking log, no No Snowmaking entry and no weather excuse. Tap Backfill to report the reason for a night. A past night counts for the 07:00 deadline the morning after it.</p>
+      <div id="ns-missing-list" class="text-dim" style="font-size:0.85rem">Loading…</div>
+    </div>
+
+    <div class="section-title" id="ns-form-title" style="margin-top:18px">No Snowmaking Night</div>
     <div class="card">
-      <p class="text-dim" style="margin:0 0 12px;font-size:0.8rem">Log this on any night the guns are not running. It counts as the night's snowmaking log in the Compliance Register.</p>
+      <p class="text-dim" style="margin:0 0 12px;font-size:0.8rem">Log this for tonight, or pick a past night to backfill a night that was not logged. It counts as the snowmaking log in the Compliance Register.</p>
       <div class="form-grid">
         <div class="form-group">
           <label class="form-label">Snowmaking Date (Night of)<span class="req">*</span></label>
-          <input type="date" id="ns-date" class="form-input">
+          <input type="date" id="ns-date" class="form-input" min="2026-12-14">
         </div>
         <div class="form-group">
           <label class="form-label">Operator<span class="req">*</span></label>
@@ -1027,8 +1036,8 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
     </div>
     <div class="log-table-wrap">
       <table class="log-table">
-        <thead><tr><th>Night of</th><th>Operator</th><th>Reason</th><th>Reservoir</th><th>Expected Restart</th><th>Notes</th></tr></thead>
-        <tbody id="ns-log-tbody"><tr class="loading-row"><td colspan="6">—</td></tr></tbody>
+        <thead><tr><th>Night of</th><th>Logged</th><th>Type</th><th>Operator</th><th>Reason</th><th>Reservoir</th><th>Expected Restart</th><th>Notes</th></tr></thead>
+        <tbody id="ns-log-tbody"><tr class="loading-row"><td colspan="8">—</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -1488,7 +1497,7 @@ function showFGInner(which) {
   document.getElementById('fg-inner-nosnow').style.display = which==='nosnow'?'block':'none';
   document.querySelectorAll('#tab-fangun .inner-tab').forEach((t,i) => t.classList.toggle('active',(i===0&&which==='submit')||(i===1&&which==='view')||(i===2&&which==='nosnow')));
   if (which==='view') loadFGLog();
-  if (which==='nosnow') loadNoSnowLog();
+  if (which==='nosnow') { loadNoSnowLog(); loadMissingNights(); const d=document.getElementById('ns-date'); if (d) d.max = new Date().toISOString().split('T')[0]; }
 }
 
 function showPHInner(which) {
@@ -2215,9 +2224,9 @@ async function submitNoSnow() {
     const res = await api({ action:'submitNoSnow', snowmakingDate:v('ns-date'), operator:v('ns-operator'),
       reason:v('ns-reason'), reservoirLevel:lvl, expectedRestart:v('ns-restart'), notes:v('ns-notes') });
     if (res.ok) {
-      toast('No snowmaking entry saved.','success');
+      toast(res.msg || 'No snowmaking entry saved.','success');
       ['ns-reason','ns-reservoir','ns-restart','ns-notes'].forEach(id => { document.getElementById(id).value=''; });
-      loadNoSnowLog(); refreshDashboard();
+      loadNoSnowLog(); loadMissingNights(); refreshDashboard();
     } else toast('Error: '+(res.error||'Unknown'),'error');
   } catch(e) { toast('Network error: '+e.message,'error'); }
   finally { btn.disabled = false; btn.textContent = 'Submit No Snowmaking'; }
@@ -2226,20 +2235,47 @@ async function submitNoSnow() {
 async function loadNoSnowLog() {
   const tbody = document.getElementById('ns-log-tbody');
   if (!tbody) return;
-  tbody.innerHTML = '<tr class="loading-row"><td colspan="6"><div class="spinner"></div></td></tr>';
+  tbody.innerHTML = '<tr class="loading-row"><td colspan="8"><div class="spinner"></div></td></tr>';
   try {
     const res = await api({ action:'getNoSnowLog', limit:30 });
     const rows = res.rows || [];
-    if (!rows.length) { tbody.innerHTML = '<tr class="loading-row"><td colspan="6">No entries yet.</td></tr>'; return; }
+    if (!rows.length) { tbody.innerHTML = '<tr class="loading-row"><td colspan="8">No entries yet.</td></tr>'; return; }
     tbody.innerHTML = rows.map(r => `<tr>
       <td class="mono">${fmtDate(r['Snowmaking Date (Night of)'])}</td>
+      <td class="mono">${r['Timestamp'] ? fmtDate(r['Timestamp'])+' '+fmtTime(new Date(r['Timestamp'])) : '—'}</td>
+      <td>${r['Backfill']==='Yes' ? '<span class="badge badge-grave">Backfill</span>' : '<span class="badge badge-day">On the night</span>'}</td>
       <td>${r['Operator']||'—'}</td>
       <td>${r['Reason']||'—'}</td>
       <td class="mono">${r['Reservoir Level (%)']!==''&&r['Reservoir Level (%)']!=null ? r['Reservoir Level (%)']+'%' : '—'}</td>
       <td class="mono">${r['Expected Restart'] ? fmtDate(r['Expected Restart']) : '—'}</td>
       <td style="max-width:220px;white-space:normal;font-size:0.75rem">${r['Notes']||''}</td>
     </tr>`).join('');
-  } catch(e) { tbody.innerHTML = '<tr class="loading-row"><td colspan="6">Error loading entries.</td></tr>'; }
+  } catch(e) { tbody.innerHTML = '<tr class="loading-row"><td colspan="8">Error loading entries.</td></tr>'; }
+}
+
+async function loadMissingNights() {
+  const box = document.getElementById('ns-missing-list');
+  if (!box) return;
+  box.innerHTML = '<div class="spinner"></div>';
+  try {
+    const res = await api({ action:'getMissingNights' });
+    const m = res.missing || [];
+    if (!m.length) { box.innerHTML = '<span style="color:#166534">No missing nights. Every morning since 15 Dec is covered.</span>'; return; }
+    box.innerHTML = '<div style="margin-bottom:8px"><strong>' + m.length + '</strong> night' + (m.length===1?'':'s') + ' missing</div>' +
+      m.map(x => `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--border)">
+        <span class="mono">Night of ${fmtDate(x.night)} <span class="text-dim">(due ${fmtDate(x.morning)} 07:00)</span></span>
+        <button class="btn btn-secondary" style="font-size:0.72rem;padding:5px 12px" onclick="startBackfill('${x.night}')">Backfill</button>
+      </div>`).join('');
+  } catch(e) { box.textContent = 'Could not load missing nights.'; }
+}
+
+function startBackfill(night) {
+  document.getElementById('ns-date').value = night;
+  document.getElementById('ns-reason').value = '';
+  document.getElementById('ns-reservoir').value = '';
+  const t = document.getElementById('ns-form-title');
+  if (t) { t.textContent = 'Backfill: night of ' + fmtDate(night); t.scrollIntoView({behavior:'smooth', block:'start'}); }
+  document.getElementById('ns-reason').focus();
 }
 
 function updateReservoir(rv) {
