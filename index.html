@@ -1448,6 +1448,7 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
 
 <!-- Chart.js -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="/mjsr-staff-login/signin.js"></script>
 
 <script>
 // ── CONFIG ────────────────────────────────────────────────────────────────────
@@ -1456,6 +1457,7 @@ const WB_THRESHOLD = -2.1;
 const REFRESH_MS   = 5 * 60 * 1000; // 5 minutes
 
 // ── STATE ─────────────────────────────────────────────────────────────────────
+let me             = { name:'', level:'staff' };
 let liveWeather    = null;
 let appConfig      = null;
 let wbChartInst    = null;
@@ -1468,6 +1470,8 @@ const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 // ── INIT ──────────────────────────────────────────────────────────────────────
 window.addEventListener('DOMContentLoaded', async () => {
   setDefaultDates();
+  me = await Staff.ready('mjsr-snowmaking');
+  setNames([]);
   await loadConfig();
   await refreshDashboard();
   await loadForecast();
@@ -1508,14 +1512,7 @@ function showPHInner(which) {
 }
 
 // ── API CALL ──────────────────────────────────────────────────────────────────
-async function api(payload) {
-  const resp = await fetch(SCRIPT_URL, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-    headers: { 'Content-Type': 'text/plain' }
-  });
-  return resp.json();
-}
+async function api(payload) { return Staff.post(SCRIPT_URL, payload); }
 
 // ── CONFIG ────────────────────────────────────────────────────────────────────
 async function loadConfig() {
@@ -1535,11 +1532,7 @@ function populateSelects() {
   const fgGun = document.getElementById('fg-gun');
   guns.forEach(g => { const o=document.createElement('option'); o.value=g.id; o.textContent=g.id+' — '+g.name; fgGun.appendChild(o); });
 
-  // Operator dropdowns
-  ['fg-operator','ph-operator','ns-operator'].forEach(id => {
-    const sel = document.getElementById(id);
-    ops.forEach(op => { const o=document.createElement('option'); o.value=op; o.textContent=op; sel.appendChild(o); });
-  });
+  setNames(ops);
 
   // Shift dropdowns
   ['fg-shift','ph-shift','fg-filter-shift','ph-filter-shift'].forEach(id => {
@@ -1548,11 +1541,16 @@ function populateSelects() {
     shifts.forEach(s => { const o=document.createElement('option'); o.value=s; o.textContent=s; sel.appendChild(o); });
   });
 
-  // Maintenance technician dropdown
-  const mtTech = document.getElementById('mt-technician');
-  if (mtTech) {
-    ops.forEach(op => { const o=document.createElement('option'); o.value=op; o.textContent=op; mtTech.appendChild(o); });
-  }
+}
+
+// Operator and technician: your own name. A manager can choose another name.
+const NAME_BOXES = ['fg-operator','ph-operator','ns-operator','mt-technician'];
+function setNames(ops) {
+  const names = [me.name, ...(me.level === 'manager' ? ops.filter(o => o !== me.name) : [])];
+  NAME_BOXES.forEach(id => {
+    const sel = document.getElementById(id); sel.innerHTML = '';
+    names.forEach(n => { const o=document.createElement('option'); o.value=n; o.textContent=n; sel.appendChild(o); });
+  });
 }
 
 
@@ -1991,12 +1989,12 @@ async function submitFanGunLog() {
     });
     if (res.ok) { toast('Fan gun log saved successfully.','success'); clearFGForm(); }
     else toast('Error: ' + (res.error||'Unknown'), 'error');
-  } catch(e) { toast('Network error: ' + e.message, 'error'); }
+  } catch(e) { toast('No connection. Not saved. Your form is still here, please try again.', 'error'); }
   finally { btn.disabled=false; btn.innerHTML='<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 1v12M1 7h12"/></svg> Submit Log Entry'; }
 }
 
 function clearFGForm() {
-  ['fg-date','fg-shift','fg-operator','fg-gun','fg-location','fg-banks','fg-pressure',
+  ['fg-date','fg-shift','fg-gun','fg-location','fg-banks','fg-pressure',
    'fg-start','fg-stop','fg-pi102','fg-psl101','fg-p101','fg-flow-high','fg-flow-low',
    'fg-pt101','fg-ptemp','fg-vsd','fg-notes','fg-timelog'].forEach(id => {
     const el = document.getElementById(id);
@@ -2037,12 +2035,12 @@ async function submitPumpHouse() {
     });
     if (res.ok) { toast('Pumphouse reading saved.','success'); clearPHForm(); loadLastPumpReading(); }
     else toast('Error: '+(res.error||'Unknown'),'error');
-  } catch(e) { toast('Network error: '+e.message,'error'); }
+  } catch(e) { toast('No connection. Not saved. Your form is still here, please try again.','error'); }
   finally { btn.disabled=false; btn.innerHTML='<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 1v12M1 7h12"/></svg> Submit Reading'; }
 }
 
 function clearPHForm() {
-  ['ph-date','ph-shift','ph-operator','ph-pi102','ph-psl101','ph-p101',
+  ['ph-date','ph-shift','ph-pi102','ph-psl101','ph-p101',
    'ph-flow-high','ph-flow-low','ph-pt101','ph-ptemp','ph-vsd',
    'ph-water','ph-snow','ph-reservoir','ph-notes'].forEach(id => {
     const el = document.getElementById(id);
@@ -2228,7 +2226,7 @@ async function submitNoSnow() {
       ['ns-reason','ns-reservoir','ns-restart','ns-notes'].forEach(id => { document.getElementById(id).value=''; });
       loadNoSnowLog(); loadMissingNights(); refreshDashboard();
     } else toast('Error: '+(res.error||'Unknown'),'error');
-  } catch(e) { toast('Network error: '+e.message,'error'); }
+  } catch(e) { toast('No connection. Not saved. Your form is still here, please try again.','error'); }
   finally { btn.disabled = false; btn.textContent = 'Submit No Snowmaking'; }
 }
 
@@ -2486,7 +2484,7 @@ async function submitMaintenanceLog() {
       toast(entries.length + ' maintenance items saved for ' + maintCurrentGun + '.', 'success');
       await loadMaintenanceData();
     } else { toast('Error: ' + (res.error||'Unknown'), 'error'); }
-  } catch(e) { toast('Network error: ' + e.message, 'error'); }
+  } catch(e) { toast('No connection. Not saved. Your form is still here, please try again.', 'error'); }
   finally {
     btn.disabled = false;
     btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 1v12M1 7h12"/></svg> Save Checked Items';
