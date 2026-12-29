@@ -530,7 +530,9 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
   </button>
 </nav>
 
+<style>#view-note{display:none}body.view #view-note{display:block;margin-bottom:12px;font-size:13px}body.view #tab-fangun .inner-tab:first-child,body.view #tab-pumphouse .inner-tab:first-child,body.view #fg-inner-submit,body.view #ph-inner-submit,body.view #ns-missing-card>p,body.view #ns-missing-list button,body.view #ns-form-title,body.view #ns-form-title+.card,body.view .mt-save{display:none!important}body.view #mt-checklist-wrap label{pointer-events:none}</style>
 <div id="main">
+<div id="view-note">You can see everything here. To change something, please ask Ghazan.</div>
 
 <!-- ══════════════════════════════════════════════════════════
      TAB 1: DASHBOARD
@@ -1337,7 +1339,7 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
       </div>
       <div class="card" style="padding:14px 16px">
 
-        <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+        <div class="form-grid mt-save" style="grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
           <div class="form-group">
             <label class="form-label">Technician<span class="req">*</span></label>
             <select id="mt-technician" class="form-select">
@@ -1368,7 +1370,7 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
           <div class="text-dim" style="padding:16px;text-align:center">Loading checklist…</div>
         </div>
 
-        <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <div class="mt-save" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <button class="btn btn-primary" id="mt-submit-btn" onclick="submitMaintenanceLog()">
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 1v12M1 7h12"/></svg>
             Save Checked Items
@@ -1471,6 +1473,11 @@ const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 window.addEventListener('DOMContentLoaded', async () => {
   setDefaultDates();
   me = await Staff.ready('mjsr-snowmaking');
+  if (me.level === 'view') {                       // view only: open the logs, not the forms. The script refuses saves too.
+    document.body.classList.add('view');
+    ['fg','ph'].forEach(x => { document.getElementById(x+'-inner-view').style.display = 'block'; });
+    ['fangun','pumphouse'].forEach(x => { const t = document.querySelectorAll('#tab-'+x+' .inner-tab'); t[0].classList.remove('active'); t[1].classList.add('active'); });
+  }
   setNames([]);
   await loadConfig();
   await refreshDashboard();
