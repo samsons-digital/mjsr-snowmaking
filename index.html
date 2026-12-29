@@ -595,7 +595,7 @@ hr.divider { border:none; border-top:1px solid var(--border); margin:20px 0; }
     <div class="kpi-tile amber">
       <div class="kpi-label">Utilisation</div>
       <div class="kpi-value" id="dash-util">—<span class="kpi-unit">%</span></div>
-      <div class="kpi-sub">Of opportunity hours</div>
+      <div class="kpi-sub">Of the cold hours for 3 guns, on nights with gun logs</div>
     </div>
   </div>
 
@@ -1565,11 +1565,44 @@ async function refreshDashboard() {
     updateSeasonTotals(data.season);
     updateReservoir(data.reservoir);
     updateForecast(data.live);
-    setLiveDot('on', 'Live · ' + fmtTime(new Date()));
+    showReadingAge(data.live);
   } catch(e) {
     setLiveDot('off', 'Offline');
     console.error(e);
   }
+}
+
+// Says how old the station's reading is. Older than 20 minutes is never shown as live (29 Dec 2026).
+const STALE_MIN = 20;
+function readingAgeMin(wx) {
+  const t = wx && wx.ok ? new Date(wx.timestamp).getTime() : NaN;
+  return isNaN(t) ? null : Math.max(0, Math.round((Date.now() - t) / 60000));
+}
+function showReadingAge(wx) {
+  const age = readingAgeMin(wx);
+  if (age !== null && age <= STALE_MIN) {
+    setLiveDot('on', 'Live · ' + fmtTime(new Date(wx.timestamp)));
+    return;
+  }
+  const banner = document.getElementById('condition-banner');
+  const pill   = document.getElementById('wx-condition-pill');
+  const none   = age === null;
+  const when   = none ? '' : fmtDateTime(new Date(wx.timestamp));
+  setLiveDot(none ? 'off' : 'warn', none ? 'No weather reading' : 'Old weather · ' + when);
+  banner.className = 'warm';
+  banner.querySelector('.banner-icon').textContent = '⚠️';
+  document.getElementById('banner-condition-text').textContent = none ? 'NO WEATHER READING' : 'OLD WEATHER READING';
+  document.getElementById('banner-condition-sub').textContent = none
+    ? 'The weather station is not answering. Read the temperature on site.'
+    : 'Last reading ' + when + '. The numbers below are old. Read the temperature on site.';
+  document.getElementById('banner-rec-banks').textContent = '—';
+  pill.className = 'wb-pill hot';
+  pill.textContent = none ? '⚠ No weather reading' : '⚠ Old weather reading';
+  document.getElementById('wx-ta-rec').textContent = 'TA Guide: no advice without a new weather reading';
+  document.getElementById('wx-last-updated').textContent = none ? 'No reading from the station' : 'Station reading: ' + when;
+}
+function fmtDateTime(d) {
+  return d.toLocaleString('en-GB', { timeZone:'Asia/Karachi', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
 }
 
 function updateLiveDisplay(wx) {
@@ -1594,11 +1627,11 @@ function updateLiveDisplay(wx) {
   if (wx.condition === 'DRY_SNOW') {
     banner.className='good'; bIcon.textContent='❄️';
     bText.textContent='DRY SNOW CONDITIONS';
-    bSub.textContent = `WBT ${wb}°C · RH ${rh}% (dry) · Snowmaking active`;
+    bSub.textContent = `WBT ${wb}°C · RH ${rh}% (dry) · Cold enough to make snow`;
   } else if (wx.condition === 'HUMID_SNOW') {
     banner.className='humid'; bIcon.textContent='🌨️';
     bText.textContent='HUMID SNOW CONDITIONS';
-    bSub.textContent = `WBT ${wb}°C · RH ${rh}% (humid) · Monitor quality`;
+    bSub.textContent = `WBT ${wb}°C · RH ${rh}% (humid) · Cold enough to make snow, watch the quality`;
   } else {
     banner.className='warm'; bIcon.textContent='🌡️';
     bText.textContent='TOO WARM FOR SNOWMAKING';
@@ -1625,12 +1658,12 @@ function updateLiveDisplay(wx) {
   setText('wx-pres', wx.presHpa);
   setText('wx-solar', wx.solar);
   setText('wx-rain', wx.rainDailyMm);
-  document.getElementById('wx-last-updated').textContent = 'Updated: ' + fmtTime(new Date());
+  document.getElementById('wx-last-updated').textContent = 'Station reading: ' + fmtTime(new Date(wx.timestamp));
 
   // Condition pill
   const pill = document.getElementById('wx-condition-pill');
-  if (wx.condition==='DRY_SNOW') { pill.className='wb-pill ok'; pill.textContent='❄ Dry Snow — Snowmaking ON'; }
-  else if (wx.condition==='HUMID_SNOW') { pill.className='wb-pill warn'; pill.textContent='🌨 Humid Snow — Monitor'; }
+  if (wx.condition==='DRY_SNOW') { pill.className='wb-pill ok'; pill.textContent='❄ Cold enough, dry snow'; }
+  else if (wx.condition==='HUMID_SNOW') { pill.className='wb-pill warn'; pill.textContent='🌨 Cold enough, humid snow'; }
   else { pill.className='wb-pill hot'; pill.textContent='⚠ Too Warm — No Snowmaking'; }
 
   const taRec = wx.taRecommendedBanks;
@@ -1700,7 +1733,7 @@ function renderMonthlyBars(byMonth) {
 }
 
 // ── FORECAST ──────────────────────────────────────────────────────────────────
-// Stull (1983) wet-bulb approximation
+// Stull (2011) wet-bulb approximation
 function stullWB(T, RH) {
   return T * Math.atan(0.151977 * Math.pow(RH + 8.313659, 0.5))
     + Math.atan(T + RH)
@@ -1712,7 +1745,7 @@ function stullWB(T, RH) {
 async function loadForecast() {
   try {
     const url = 'https://api.open-meteo.com/v1/forecast'
-      + '?latitude=35.0558&longitude=72.5581'
+      + '?latitude=34.802&longitude=72.569&elevation=2426&models=icon_seamless'  // Malam Jabba base station. ICON was closest to our station, 5 to 28 Dec 2026
       + '&hourly=temperature_2m,relativehumidity_2m'
       + '&forecast_days=7&timezone=Asia%2FKarachi';
 
